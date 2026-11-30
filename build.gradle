@@ -172,9 +172,7 @@ dependencies {
     // portone api
     implementation 'com.github.iamport:iamport-rest-client-java:0.2.21'
 
-    // OpenAI GPT-3 Java (TheoKanning)
-    implementation 'com.theokanning.openai-gpt3-java:service:0.15.0'
-
+    // [리팩토링] ChatGPT -> Gemini REST API 전환에 따라 기존 OpenAI 라이브러리 제거
 
     // Apache POI 엑셀내보내기
     implementation 'org.apache.poi:poi:5.2.3'

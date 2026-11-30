@@ -1,14 +1,11 @@
 package com.example.ssauc.user.recommendation.service;
 
-import com.example.ssauc.user.product.entity.Product;
+import com.example.ssauc.common.service.GeminiApiClient;
 import com.example.ssauc.user.recommendation.dto.RecommendationDto;
 import com.example.ssauc.user.recommendation.repository.RecommendRepository;
-import com.example.ssauc.user.recommendation.dto.RecommendationResponse;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -16,20 +13,12 @@ import java.util.*;
 import java.util.stream.Collectors;
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class RecommendationService {
 
     private final RecommendRepository recommendRepository;
-    private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
-
-    @Value("${openai.api.key}")
-    private String openaiApiKey;
-
-    public RecommendationService(RecommendRepository recommendRepository, ObjectMapper objectMapper) {
-        this.recommendRepository = recommendRepository;
-        this.restTemplate = new RestTemplate();
-        this.objectMapper = objectMapper;
-    }
+    private final GeminiApiClient geminiApiClient; // 기존 RestTemplate 직접 생성 및 openaiApiKey 제거 후 GeminiApiClient 주입
 
     /**
      * 현재 상품과 비슷한 상품 추천 메소드
@@ -58,20 +47,32 @@ public class RecommendationService {
         // 여기서는 간단히 currentProductId만 활용
         String prompt = buildSimilarPrompt(candidateProducts, currentProduct);
 
-        String gptResponse = callGptApi(prompt);
+        try {
+            // callGptApi() 대신 GeminiApiClient 호출 (Thinking 토큰 고려하여 maxOutputTokens 500 설정)
+            String aiResponseText = geminiApiClient.generateContent(
+                    "너는 상품 추천 전문가야.",
+                    prompt,
+                    0.7,
+                    500
+            );
 
-        List<Long> similarIds = parseRecommendedIds(gptResponse);
+            List<Long> similarIds = parseRecommendedIds(aiResponseText);
 
-        // GPT에서 추천한 ID와 일치하는 상품만 필터링
-        return candidateProducts.stream()
-                .filter(p -> similarIds.contains(p.getProductId()))
-                .collect(Collectors.toList());
+            // 추천된 ID와 일치하는 상품만 필터링
+            return candidateProducts.stream()
+                    .filter(p -> similarIds.contains(p.getProductId()))
+                    .collect(Collectors.toList());
+        } catch (Exception e) {
+            // 외부 AI API 장애 시 상세 페이지(/bid/bid) 전체가 실패하지 않도록 빈 리스트 반환 (장애 격리)
+            log.error("유사 상품 추천 AI 호출 실패 (productId={}): {}", currentProductId, e.getMessage());
+            return Collections.emptyList();
+        }
     }
 
     /**
      * 비슷한 상품 추천을 위한 프롬프트 구성
      * @param products 후보 상품 목록
-     * @return GPT에 전달할 프롬프트 문자열
+     * @return AI에 전달할 프롬프트 문자열
      */
 
     private String buildSimilarPrompt(List<RecommendationDto> products, RecommendationDto currentProduct) {
@@ -94,48 +95,11 @@ public class RecommendationService {
         return sb.toString();
     }
 
-    private String callGptApi(String prompt) {
-        String url = "https://api.openai.com/v1/chat/completions";
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Authorization", "Bearer " + openaiApiKey);
-
-        Map<String, Object> requestBody = new HashMap<>();
-        requestBody.put("model", "gpt-3.5-turbo");
-
-        List<Map<String, String>> messages = new ArrayList<>();
-        Map<String, String> systemMessage = new HashMap<>();
-        systemMessage.put("role", "system");
-        systemMessage.put("content", "너는 상품 추천 전문가야.");
-        messages.add(systemMessage);
-
-        Map<String, String> userMessage = new HashMap<>();
-        userMessage.put("role", "user");
-        userMessage.put("content", prompt);
-        messages.add(userMessage);
-
-        requestBody.put("messages", messages);
-        requestBody.put("max_tokens", 50);
-        requestBody.put("temperature", 0.7);
-
-        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
-        ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
-
-        if (response.getStatusCode() == HttpStatus.OK) {
-            return response.getBody();
-        } else {
-            throw new RuntimeException("OpenAI API call failed");
-        }
-    }
-
-    private List<Long> parseRecommendedIds(String gptResponse) {
+    private List<Long> parseRecommendedIds(String aiResponseText) {
         try {
-            // GPT 응답 전체에서 'content' 필드를 추출
-            JsonNode root = objectMapper.readTree(gptResponse);
-            String content = root.path("choices").get(0).path("message").path("content").asText();
+            // GeminiApiClient가 이미 텍스트 본문을 추출해 반환하므로 불필요한 choices JSON 탐색 제거
+            String content = aiResponseText.trim();
 
-            // 응답 문자열 정제: 코드 블록 (``` 및 json 태그) 제거
-            content = content.trim();
             if (content.startsWith("```")) {
                 int firstNewLine = content.indexOf("\n");
                 if (firstNewLine != -1) {
@@ -156,7 +120,8 @@ public class RecommendationService {
             }
             return result;
         } catch (Exception e) {
-            e.printStackTrace();
+            // printStackTrace 대신 로그 출력으로 개선
+            log.error("추천 상품 ID JSON 파싱 실패: {}", aiResponseText, e);
             return Collections.emptyList();
         }
     }

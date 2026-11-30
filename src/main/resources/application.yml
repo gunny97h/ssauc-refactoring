@@ -139,9 +139,6 @@ management:
 server:
   port: 5000
 
-# file upload
-upload:
-  path: ${UPLOAD_PATH}
 
 # AWS S3
 aws:
@@ -160,10 +157,12 @@ portone:
 smarttracker:
   apiKey: ${SMARTTRACKER_API_KEY}
 
-# chatgpt
-openai:
+# [REFACTOR] 미사용 로컬 경로(upload.path) 제거 및 chatgpt 설정을 gemini 설정으로 교체
+# Gemini API
+gemini:
   api:
-    key: ${OPENAI_API_KEY}
+    key: ${GEMINI_API_KEY}
+    model: ${GEMINI_MODEL:gemini-3.8-flash}
 
 firebase:
   credentials:
