@@ -236,66 +236,6 @@
                     return;
                 }
 
-                // 최종 결합 배열: 기존 이미지와 새 파일을 합침
-                const combined = [...existingImages, ...newFiles];
-
-                // 파일 업로드: accumulatedFiles 배열 사용 (누적된 파일들을 전송)
-                // 최종 파일 순서(finalOrder): 기존 URL과 새 File 객체가 모두 포함됨
-                let finalImageUrls = "";
-                // 모든 항목이 문자열이면, 새 파일이 없는 것이므로 기존 이미지를 그대로 사용
-                if (newFiles.length > 0) {
-                    // 새 파일이 있는 경우 새 파일만 업로드
-                    let formDataFiles = new FormData();
-                    // newFiles 배열 순서를 유지하되, 대표 이미지 순서를 반영
-                    let repIndexNew = representativeIndex - existingImages.length;
-                    if (repIndexNew < 0) repIndexNew = 0;
-                    let orderedNewFiles = [ ...newFiles ];
-                    orderedNewFiles = [ orderedNewFiles[repIndexNew], ...orderedNewFiles.filter((_, i) => i !== repIndexNew) ];
-                    orderedNewFiles.forEach(file => formDataFiles.append("files", file));
-                    try {
-                        const uploadResponse = await fetch('/product/uploadMultiple', {
-                            method: 'POST',
-                            body: formDataFiles
-                        });
-                        if (!uploadResponse.ok) {
-                            alert("이미지 업로드에 실패했습니다.");
-                            return;
-                        }
-                        const uploadResult = await uploadResponse.json();
-                        let uploadedUrlsArray = uploadResult.urls.split(",");
-                        // 재구성: combined 배열 순서를 유지하며 File 객체는 업로드된 URL로 대체
-                        let finalUrls = [];
-                        let fileCounter = 0;
-                        const combined = [...existingImages, ...newFiles];
-                        combined.forEach(item => {
-                            if (item instanceof File) {
-                                finalUrls.push(uploadedUrlsArray[fileCounter]);
-                                fileCounter++;
-                            } else {
-                                finalUrls.push(item);
-                            }
-                        });
-                        // 🌟🌟🌟🌟🌟 대표 이미지 재정렬: combined 순서에서 representativeIndex 요소를 맨 앞으로 이동
-                        if (representativeIndex > 0 && finalUrls.length > representativeIndex) {
-                            finalUrls = [ finalUrls[representativeIndex], ...finalUrls.filter((_, i) => i !== representativeIndex) ];
-                        }
-                        finalImageUrls = finalUrls.join(",");
-                    } catch (error) {
-                        console.error("Error during file upload:", error);
-                        alert("이미지 업로드 중 오류가 발생했습니다.");
-                        return;
-                    }
-                } else {
-                    // 신규 파일이 없더라도 기존 이미지 배열을 대표 이미지 순서대로 재정렬
-                    if (representativeIndex > 0) {
-                        const reorderedExisting = [ existingImages[representativeIndex], ...existingImages.filter((_, i) => i !== representativeIndex) ];
-                        finalImageUrls = reorderedExisting.join(",");
-                    } else {
-                        finalImageUrls = existingImages.join(",");
-                    }
-                }
-
-
                 let dealType = -1;
                 if(dealCheckboxes.length === 2) {
                     const isDirect = dealCheckboxes[0].checked;
@@ -378,6 +318,75 @@
                     return;
                 }
 
+                // [FIX] 중복 클릭 및 S3 중복 업로드 방지를 위해 제출 버튼 비활성화
+                submitButton.disabled = true;
+                const originalButtonText = submitButton.innerText;
+                submitButton.innerText = "수정 중...";
+
+                // [FIX] 모든 유효성 검증 및 confirm 통과 후 S3 이미지 업로드를 수행하도록 위치 이동
+                // 최종 결합 배열: 기존 이미지와 새 파일을 합침
+                const combined = [...existingImages, ...newFiles];
+
+                // 파일 업로드: accumulatedFiles 배열 사용 (누적된 파일들을 전송)
+                // 최종 파일 순서(finalOrder): 기존 URL과 새 File 객체가 모두 포함됨
+                let finalImageUrls = "";
+                // 모든 항목이 문자열이면, 새 파일이 없는 것이므로 기존 이미지를 그대로 사용
+                if (newFiles.length > 0) {
+                    // 새 파일이 있는 경우 새 파일만 업로드
+                    let formDataFiles = new FormData();
+                    // newFiles 배열 순서를 유지하되, 대표 이미지 순서를 반영
+                    let repIndexNew = representativeIndex - existingImages.length;
+                    if (repIndexNew < 0) repIndexNew = 0;
+                    let orderedNewFiles = [ ...newFiles ];
+                    orderedNewFiles = [ orderedNewFiles[repIndexNew], ...orderedNewFiles.filter((_, i) => i !== repIndexNew) ];
+                    orderedNewFiles.forEach(file => formDataFiles.append("files", file));
+                    try {
+                        const uploadResponse = await fetch('/product/uploadMultiple', {
+                            method: 'POST',
+                            body: formDataFiles
+                        });
+                        if (!uploadResponse.ok) {
+                            alert("이미지 업로드에 실패했습니다.");
+                            submitButton.disabled = false;
+                            submitButton.innerText = originalButtonText;
+                            return;
+                        }
+                        const uploadResult = await uploadResponse.json();
+                        let uploadedUrlsArray = uploadResult.urls.split(",");
+                        // 재구성: combined 배열 순서를 유지하며 File 객체는 업로드된 URL로 대체
+                        let finalUrls = [];
+                        let fileCounter = 0;
+                        const combined = [...existingImages, ...newFiles];
+                        combined.forEach(item => {
+                            if (item instanceof File) {
+                                finalUrls.push(uploadedUrlsArray[fileCounter]);
+                                fileCounter++;
+                            } else {
+                                finalUrls.push(item);
+                            }
+                        });
+                        // 🌟🌟🌟🌟🌟 대표 이미지 재정렬: combined 순서에서 representativeIndex 요소를 맨 앞으로 이동
+                        if (representativeIndex > 0 && finalUrls.length > representativeIndex) {
+                            finalUrls = [ finalUrls[representativeIndex], ...finalUrls.filter((_, i) => i !== representativeIndex) ];
+                        }
+                        finalImageUrls = finalUrls.join(",");
+                    } catch (error) {
+                        console.error("Error during file upload:", error);
+                        alert("이미지 업로드 중 오류가 발생했습니다.");
+                        submitButton.disabled = false;
+                        submitButton.innerText = originalButtonText;
+                        return;
+                    }
+                } else {
+                    // 신규 파일이 없더라도 기존 이미지 배열을 대표 이미지 순서대로 재정렬
+                    if (representativeIndex > 0) {
+                        const reorderedExisting = [ existingImages[representativeIndex], ...existingImages.filter((_, i) => i !== representativeIndex) ];
+                        finalImageUrls = reorderedExisting.join(",");
+                    } else {
+                        finalImageUrls = existingImages.join(",");
+                    }
+                }
+
                 // 폼 데이터 구성
                 const formData = {
                     productId: [[${product.productId}]],
@@ -405,10 +414,14 @@
                         window.location.href = "/bid/bid?productId=" + formData.productId;
                     } else {
                         alert("수정에 실패했습니다.");
+                        submitButton.disabled = false;
+                        submitButton.innerText = originalButtonText;
                     }
                 } catch (error) {
                     console.error("Error:", error);
                     alert("수정 중 오류가 발생했습니다.");
+                    submitButton.disabled = false;
+                    submitButton.innerText = originalButtonText;
                 }
             });
         } else {
@@ -433,4 +446,3 @@
 
 </body>
 </html>
-
