@@ -197,7 +197,7 @@
                         updatePreview(); // 미리보기 갱신
                     });
 
-                    // 🌟 삭제 버튼 추가
+                    // 삭제 버튼 추가
                     const deleteBtn = document.createElement("button");
                     deleteBtn.innerText = "X";
                     deleteBtn.classList.add("delete-btn");
@@ -244,32 +244,6 @@
                     alert("최소 1장의 이미지를 업로드해야 합니다.");
                     return;
                 }
-                // 파일 업로드: accumulatedFiles 배열 사용 (누적된 파일들을 전송)
-                let uploadedImageUrls = "";
-                if (accumulatedFiles.length > 0) {
-                    let formDataFiles = new FormData();
-                    // 대표 이미지를 맨 앞으로 이동
-                    let reorderedFiles = [accumulatedFiles[representativeIndex], ...accumulatedFiles.filter((_, i) => i !== representativeIndex)];
-                    // accumulatedFiles의 파일들을 모두 FormData에 추가
-                    reorderedFiles.forEach(file => formDataFiles.append("files", file));
-                    try {
-                        const uploadResponse = await fetch('/product/uploadMultiple', {
-                            method: 'POST',
-                            body: formDataFiles
-                        });
-                        if (!uploadResponse.ok) {
-                            alert("이미지 업로드에 실패했습니다.");
-                            return;
-                        }
-                        const uploadResult = await uploadResponse.json();
-                        uploadedImageUrls = uploadResult.urls; // 콤마로 구분된 URL 문자열
-                    } catch (error) {
-                        console.error("Error during file upload:", error);
-                        alert("이미지 업로드 중 오류가 발생했습니다.");
-                        return;
-                    }
-                }
-
 
                 let dealType = -1;
                 if(dealCheckboxes.length === 2) {
@@ -353,6 +327,44 @@
                     return;
                 }
 
+                // [FIX] 중복 클릭 및 S3 중복 업로드 방지를 위해 제출 버튼 비활성화
+                submitButton.disabled = true;
+                const originalButtonText = submitButton.innerText;
+                submitButton.innerText = "등록 중...";
+
+                // [FIX] 모든 유효성 검증 및 confirm 통과 후 S3 이미지 업로드를 수행하도록 위치 이동
+                // 파일 업로드: accumulatedFiles 배열 사용 (누적된 파일들을 전송)
+                let uploadedImageUrls = "";
+                if (accumulatedFiles.length > 0) {
+                    let formDataFiles = new FormData();
+                    // 대표 이미지를 맨 앞으로 이동
+                    let reorderedFiles = [accumulatedFiles[representativeIndex], ...accumulatedFiles.filter((_, i) => i !== representativeIndex)];
+                    // accumulatedFiles의 파일들을 모두 FormData에 추가
+                    reorderedFiles.forEach(file => formDataFiles.append("files", file));
+                    try {
+                        const uploadResponse = await fetch('/product/uploadMultiple', {
+                            method: 'POST',
+                            body: formDataFiles
+                        });
+                        if (!uploadResponse.ok) {
+                            alert("이미지 업로드에 실패했습니다.");
+                            // [FIX] 실패 시 재시도할 수 있도록 버튼 상태 복구
+                            submitButton.disabled = false;
+                            submitButton.innerText = originalButtonText;
+                            return;
+                        }
+                        const uploadResult = await uploadResponse.json();
+                        uploadedImageUrls = uploadResult.urls; // 콤마로 구분된 URL 문자열
+                    } catch (error) {
+                        console.error("Error during file upload:", error);
+                        alert("이미지 업로드 중 오류가 발생했습니다.");
+                        // [FIX] 예외 발생 시 버튼 상태 복구
+                        submitButton.disabled = false;
+                        submitButton.innerText = originalButtonText;
+                        return;
+                    }
+                }
+
                 // 폼 데이터 구성
                 const formData = {
                     categoryName: categoryName,
@@ -379,10 +391,14 @@
                         window.location.href = "/";
                     } else {
                         alert("등록에 실패했습니다.");
+                        submitButton.disabled = false;
+                        submitButton.innerText = originalButtonText;
                     }
                 } catch (error) {
                     console.error("Error:", error);
                     alert("등록 중 오류가 발생했습니다.");
+                    submitButton.disabled = false;
+                    submitButton.innerText = originalButtonText;
                 }
             });
         } else {
