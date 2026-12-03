@@ -14,10 +14,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const addressInput = document.getElementById("address");
     const addressDetailInput = document.getElementById("addressDetail");
     const attachFileBtn = document.getElementById("attachFileBtn");
-    const uploadProfileImageBtn = document.getElementById("uploadProfileImageBtn");
+    // [FIX] 별도 업로드 버튼 제거에 따라 uploadProfileImageBtn 참조 제거
     const profileImageInput = document.getElementById("profileImageInput");
     const profileImagePreview = document.getElementById("profileImagePreview");
     const profileImageHidden = document.getElementById("profileImage");
+    const submitBtn = profileUpdateForm.querySelector(".submit-btn"); // [FIX] 중복 제출 방지용 버튼 참조 추가
 
     // 에러/피드백 메시지 요소
     const nickError = document.getElementById("nickError");
@@ -37,6 +38,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let nickVerified = false;
     const currentNick = nickInput.value.trim(); // 현재 사용자의 기존 닉네임
     let uploadedProfileImageUrl = profileImageHidden.value; // 초기값: 기존 프로필 이미지 URL
+    let selectedProfileFile = null; // [FIX] '수정 완료' 클릭 시점까지 로컬에 보관할 새 프로필 이미지 파일
 
     /********** 1. 닉네임 중복 확인 **********/
     nickCheckBtn.addEventListener("click", async () => {
@@ -216,59 +218,38 @@ document.addEventListener("DOMContentLoaded", () => {
         }).open();
     });
 
-    /********** 6. 파일 첨부 및 프로필 이미지 업로드 및 미리보기 **********/
+    /********** 6. 파일 첨부 및 프로필 이미지 미리보기 **********/
     attachFileBtn.addEventListener("click", () => {
         profileImageInput.click();
     });
 
     profileImageInput.addEventListener("change", (e) => {
         const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = function(evt) {
-                profileImagePreview.src = evt.target.result;
-            };
-            reader.readAsDataURL(file);
-        }
-    });
-
-    uploadProfileImageBtn.addEventListener("click", async () => {
-        const file = profileImageInput.files[0];
         if (!file) {
-            showCustomAlert("업로드할 이미지를 선택하세요.");
             return;
         }
+        // [FIX] 파일 첨부 시점에는 용량·타입 검증 및 로컬 미리보기만 수행하고 S3 업로드는 제출 시점으로 지연
         if (file.size > 3 * 1024 * 1024) {
             showCustomAlert("파일 크기는 3MB를 초과할 수 없습니다.");
+            profileImageInput.value = "";
             return;
         }
         if (!file.type.startsWith("image/")) {
             showCustomAlert("이미지 파일만 업로드 가능합니다.");
+            profileImageInput.value = "";
             return;
         }
-        try {
-            const formData = new FormData();
-            formData.append("file", file);
-            const res = await fetch("/mypage/uploadImage", {
-                method: "POST",
-                body: formData
-            });
-            if (!res.ok) {
-                const errText = await res.text();
-                throw new Error(errText);
-            }
-            const data = await res.json();
-            uploadedProfileImageUrl = data.url;
-            profileImageHidden.value = uploadedProfileImageUrl;
-            // 업로드 성공 메시지를 메시지 컨테이너에 표시
-            const msgContainer = document.getElementById("uploadMessageContainer");
-            msgContainer.textContent = "이미지 업로드 성공!";
-            msgContainer.style.color = "green";
-        } catch (err) {
-            const msgContainer = document.getElementById("uploadMessageContainer");
-            msgContainer.textContent = "이미지 업로드 실패: " + err.message;
-            msgContainer.style.color = "red";
-        }
+
+        selectedProfileFile = file;
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+            profileImagePreview.src = evt.target.result;
+        };
+        reader.readAsDataURL(file);
+
+        const msgContainer = document.getElementById("uploadMessageContainer");
+        msgContainer.textContent = "새 프로필 이미지가 선택되었습니다. '수정 완료'를 누르면 반영됩니다.";
+        msgContainer.style.color = "green";
     });
 
     /********** 7. 프로필 업데이트 폼 제출 (휴대폰 인증 및 닉네임 중복 확인 필수) **********/
@@ -293,7 +274,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const zipcode = zipcodeInput.value.trim();
         const address = addressInput.value.trim();
         const addressDetail = addressDetailInput.value.trim();
-        const profileImage = profileImageHidden.value.trim();
+        let profileImage = profileImageHidden.value.trim(); // profileImage 변수에 새로운 URL 값을 다시 대입
 
         // 유효성 검사
         if (userName.length < 2) {
@@ -324,19 +305,45 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        // DTO 구성 (이메일은 수정하지 않음)
-        const dto = {
-            userName,
-            password,
-            confirmPassword,
-            phone,
-            zipcode,
-            address,
-            addressDetail,
-            profileImage
-        };
+        // [FIX] 중복 클릭 및 S3 중복 업로드 방지를 위해 제출 버튼 비활성화
+        const originalBtnText = submitBtn ? submitBtn.textContent : "수정 완료";
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "수정 중...";
+        }
 
         try {
+            // [FIX] 모든 유효성 검증이 통과된 직후에만 새 프로필 이미지를 S3에 업로드
+            if (selectedProfileFile) {
+                const formData = new FormData();
+                formData.append("file", selectedProfileFile);
+                const uploadRes = await fetch("/mypage/uploadImage", {
+                    method: "POST",
+                    body: formData
+                });
+                if (!uploadRes.ok) {
+                    const errText = await uploadRes.text();
+                    throw new Error("이미지 업로드 실패: " + errText);
+                }
+                const uploadData = await uploadRes.json();
+                uploadedProfileImageUrl = uploadData.url;
+                profileImageHidden.value = uploadedProfileImageUrl;
+                profileImage = uploadedProfileImageUrl;
+                selectedProfileFile = null; // [FIX] 재시도 시 동일 파일 중복 업로드 방지
+            }
+
+            // DTO 구성 (이메일은 수정하지 않음)
+            const dto = {
+                userName,
+                password,
+                confirmPassword,
+                phone,
+                zipcode,
+                address,
+                addressDetail,
+                profileImage
+            };
+
             const res = await fetch("/mypage/profile-update", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -351,6 +358,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 window.location.href = "/mypage";
             });
         } catch (err) {
+            // [FIX] 오류 발생 시 재시도할 수 있도록 버튼 상태 복구
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = originalBtnText;
+            }
             showCustomAlert("프로필 수정 실패: " + err.message);
         }
     });

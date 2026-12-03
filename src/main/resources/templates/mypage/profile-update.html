@@ -130,12 +130,13 @@
         <div class="input-group-inline" style="display: flex; align-items: center; gap: 20px;">
           <!-- 350x350 고정 드롭존 -->
           <div class="image-dropzone" id="dropzone" style="width:350px; height:350px; border:1px solid #ccc; overflow:hidden; display:flex; align-items:center; justify-content:center;">
-            <img id="profileImagePreview" src="[[${user.profileImage} != null ? ${user.profileImage} : '/img/default-profile.png']]" alt="프로필 미리보기" style="width:100%; height:100%; object-fit:cover;">
+            <!-- [FIX] null과 빈 문자열("") 모두 기본 프로필 이미지로 출력되도록 th:src 및 #strings.isEmpty 적용 -->
+            <img id="profileImagePreview" th:src="${!#strings.isEmpty(user.profileImage) ? user.profileImage : '/img/default-profile.png'}" alt="프로필 미리보기" style="width:100%; height:100%; object-fit:cover;">
           </div>
-          <!-- 파일 첨부 및 업로드 버튼 -->
+          <!-- 파일 첨부 버튼 -->
           <div class="file-buttons" style="display: flex; flex-direction: column; gap: 10px;">
             <button type="button" id="attachFileBtn" class="check-btn">파일 첨부</button>
-            <button type="button" id="uploadProfileImageBtn" class="check-btn">업로드</button>
+            <!-- [FIX] 수정 완료 전 S3 선업로드로 인한 고아 파일 생성을 막기 위해 별도 '업로드' 버튼 제거 -->
           </div>
         </div>
       </div>
