@@ -1,7 +1,6 @@
 package com.example.ssauc.user.mypage.controller;
 
-import com.amazonaws.services.s3.AmazonS3;
-import com.amazonaws.services.s3.model.ObjectMetadata;
+import com.example.ssauc.common.service.S3ImageService; // [REFACTOR] 공통 S3ImageService import 추가
 import com.example.ssauc.user.history.dto.BuyBidHistoryDto;
 import com.example.ssauc.user.history.dto.SellHistoryOngoingDto;
 import com.example.ssauc.user.history.service.HistoryService;
@@ -14,7 +13,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -26,12 +25,12 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @Controller
+@Slf4j
 @RequiredArgsConstructor
 @RequestMapping("/mypage")  // "/mypage" 경로로 들어오는 요청을 처리
 public class MypageController {
@@ -40,10 +39,8 @@ public class MypageController {
     private final HistoryService historyService;
     private final TokenExtractor tokenExtractor;
     private final UserProfileService userProfileService;
-    private final AmazonS3 amazonS3;
-
-    @Value("${aws.s3.bucket}")
-    private String bucketName;
+    // [REFACTOR] AmazonS3 직접 의존성 및 bucketName 설정을 제거하고 전담 S3ImageService 주입
+    private final S3ImageService s3ImageService;
 
     @GetMapping  // GET 요청을 받아서 mypage.html을 반환
     public String mypage(HttpServletRequest request, Model model) {
@@ -118,30 +115,16 @@ public class MypageController {
     @PostMapping("/uploadImage")
     @ResponseBody
     public ResponseEntity<?> uploadProfileImage(@RequestParam("file") MultipartFile file) {
-        // 파일 크기 제한 (3MB)
-        if(file.getSize() > 3 * 1024 * 1024) {
-            return ResponseEntity.badRequest().body("파일 크기는 3MB를 초과할 수 없습니다.");
-        }
-        // 이미지 여부 간단 체크
-        if(!file.getContentType().startsWith("image/")) {
-            return ResponseEntity.badRequest().body("이미지 파일만 업로드 가능합니다.");
-        }
-
+        // [REFACTOR] 파일 검증 및 S3 업로드 책임을 공통 S3ImageService로 위임
         try {
-            // 고유 파일명 (timestamp_파일명)
-            String fileName = System.currentTimeMillis() + "_" + file.getOriginalFilename();
-            ObjectMetadata metadata = new ObjectMetadata();
-            metadata.setContentLength(file.getSize());
-            metadata.setContentType(file.getContentType());
-
-            amazonS3.putObject(bucketName, fileName, file.getInputStream(), metadata);
-
-            String fileUrl = amazonS3.getUrl(bucketName, fileName).toString();
+            String fileUrl = s3ImageService.uploadImage(file);
             Map<String, String> result = new HashMap<>();
             result.put("url", fileUrl);
             return ResponseEntity.ok(result);
-        } catch (IOException e) {
-            e.printStackTrace();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        } catch (Exception e) {
+            log.error("프로필 이미지 S3 업로드 실패: {}", e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("업로드 실패: " + e.getMessage());
         }
     }
@@ -285,7 +268,7 @@ public class MypageController {
     public ResponseUserInfoDto getUserInfoJson(@RequestParam String userName) {
         return mypageService.getUserInfoJson(userName);
     }
-  
+
     // 회원 탈퇴 페이지 진입
     @GetMapping("/withdraw")
     public String withdrawPage(HttpServletRequest request, Model model) {

@@ -58,6 +58,54 @@ public class S3ImageService {
         return fileUrls;
     }
 
+    /**
+     * [REFACTOR] 단일 이미지 원본 비율 S3 업로드 (프로필 이미지 등 단건 업로드용)
+     */
+    public String uploadImage(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("업로드할 파일이 없습니다.");
+        }
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new IllegalArgumentException("파일 크기는 3MB를 초과할 수 없습니다.");
+        }
+        String contentType = file.getContentType();
+        if (contentType == null || !contentType.startsWith("image/")) {
+            throw new IllegalArgumentException("이미지 파일만 업로드 가능합니다.");
+        }
+
+        try {
+            byte[] fileBytes = file.getBytes();
+            BufferedImage originalImage = ImageIO.read(new ByteArrayInputStream(fileBytes));
+            if (originalImage == null) {
+                throw new IllegalArgumentException("유효한 이미지 파일이 아닙니다.");
+            }
+
+            String extension = extractSafeExtension(file.getOriginalFilename());
+            String fileName = UUID.randomUUID() + extension;
+
+            ObjectMetadata metadata = new ObjectMetadata();
+            metadata.setContentLength(fileBytes.length);
+            metadata.setContentType(contentType);
+
+            amazonS3.putObject(bucketName, fileName, new ByteArrayInputStream(fileBytes), metadata);
+            return amazonS3.getUrl(bucketName, fileName).toString();
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException("S3 이미지 업로드 처리 중 오류가 발생했습니다.", e);
+        }
+    }
+
+    private String extractSafeExtension(String originalFilename) {
+        if (originalFilename != null && originalFilename.contains(".")) {
+            String ext = originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase();
+            if (ext.matches("\\.(jpg|jpeg|png|gif|webp)")) {
+                return ext;
+            }
+        }
+        return ".png";
+    }
+
     private String uploadSingleResizedImage(MultipartFile file) {
         try {
             // [FIX] 한글·공백 파일명 URL 인코딩 오류 및 동시 업로드 덮어쓰기 방지를 위해 UUID 파일명 사용
@@ -121,7 +169,6 @@ public class S3ImageService {
     private void deleteSingleImage(String fileUrl) {
         String fileKey = extractKeyFromUrl(fileUrl);
         if (fileKey == null || fileKey.isBlank()) {
-            log.warn("S3 삭제 건너뜀 - 유효하지 않은 URL: {}", fileUrl);
             return;
         }
         try {
@@ -134,6 +181,10 @@ public class S3ImageService {
     }
 
     private String extractKeyFromUrl(String fileUrl) {
+        // [FIX] 로컬 기본 이미지(/img/default-profile.png)나 외부 URL은 S3 삭제 대상에서 안전하게 제외
+        if (fileUrl == null || !fileUrl.contains(bucketName)) {
+            return null;
+        }
         try {
             URL url = URI.create(fileUrl).toURL();
             String path = url.getPath();
