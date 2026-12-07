@@ -5,6 +5,7 @@ import com.example.ssauc.user.recommendation.dto.RecommendationDto;
 import com.example.ssauc.user.recommendation.repository.RecommendRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,6 +26,8 @@ public class RecommendationService {
      * @param currentProductId 현재 상세 페이지에서 보고 있는 상품 ID
      * @return 현재 상품과 비슷한 상품 리스트
      */
+    // [PERF] 동일 상품 재조회 시 DB 전체 후보군 조회 및 Gemini API 중복 호출 방지를 위해 Redis 캐싱 적용 (빈 결과는 캐싱 제외)
+    @Cacheable(value = "similarProducts", key = "#currentProductId", unless = "#result == null || #result.isEmpty()")
     public List<RecommendationDto> getSimilarProducts(Long currentProductId) {
         // 전체 후보 상품 조회 (필요하다면 조건 추가)
         List<RecommendationDto> products = recommendRepository.findRecommendProductsWithoutLogin();

@@ -34,6 +34,9 @@ public class HistoryController {
 
     private final TokenExtractor tokenExtractor;
 
+    // [PERF] 매 요청마다 new RestTemplate()을 생성하지 않고 AppConfig의 타임아웃 설정 빈을 주입받도록 변경
+    private final RestTemplate restTemplate;
+
     @Value("${smarttracker.apiKey}")
     private String smartTrackerApiKey;
 
@@ -278,7 +281,7 @@ public class HistoryController {
         formData.add("t_code", t_code);
         formData.add("t_invoice", t_invoice);
 
-        RestTemplate restTemplate = new RestTemplate();
+
         ResponseEntity<String> response = restTemplate.postForEntity(url, formData, String.class);
         String body = response.getBody();
 
