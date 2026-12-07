@@ -49,7 +49,8 @@ public class CashServiceImpl implements CashService {
     // @Value("${portone.secret.webhook}")
     // private String portoneWebhookSecret;
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    // [PERF] 직접 new RestTemplate() 생성을 제거하고 AppConfig의 타임아웃 설정 빈을 생성자 주입받도록 변경
+    private final RestTemplate restTemplate;
 
     @Override
     public Users getCurrentUser(String email) {
